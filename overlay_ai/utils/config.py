@@ -7,6 +7,8 @@ BASE_DIR = os.path.dirname(os.path.dirname("."))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_API_BASE = os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1")
+
 
 if not OPENAI_API_KEY:
     print("Warning: OPENAI_API_KEY not found in environment.")

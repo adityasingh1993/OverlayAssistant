@@ -8,6 +8,30 @@ from overlay_ai.ui.styles import COLORS
 from overlay_ai.services.capture_service import capture_screen
 from overlay_ai.ui.worker import AIWorker, IngestWorker
 
+class ReadOnlyTextBubble(QTextEdit):
+    def __init__(self, text, parent=None):
+        super().__init__(parent)
+        self.setReadOnly(True)
+        self.setFrameStyle(QFrame.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.setText(text)
+        # Store text length to approximate height or use document size
+        self.document().setDocumentMargin(10) # internal padding
+        
+    def adjust_height(self):
+        # We must set text width so the document knows how to wrap
+        self.document().setTextWidth(self.viewport().width())
+        doc_height = self.document().size().height()
+        # Add buffer for padding
+        self.setFixedHeight(int(doc_height + 20))
+
+    def resizeEvent(self, event):
+        self.document().setTextWidth(self.viewport().width())
+        self.adjust_height()
+        super().resizeEvent(event)
+
 class AutoResizingTextEdit(QTextEdit):
     return_pressed = Signal()
 
@@ -17,20 +41,21 @@ class AutoResizingTextEdit(QTextEdit):
         self.setPlaceholderText("Ask about your screen...")
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.textChanged.connect(self.adjust_height)
-        self.setFixedHeight(40) # Initial height matches single line
-        self.max_height = 100
+        self.setFixedHeight(45) # Initial height matches single line + padding
+        self.max_height = 130
 
     def adjust_height(self):
+        self.document().setTextWidth(self.viewport().width())
         doc_height = self.document().size().height()
-        # Add some padding logic if needed, usually doc_height is enough
-        new_height = int(doc_height + 10) 
+        # Add padding to match stylesheet (10px top + 10px bottom = 20px) + a little buffer
+        new_height = int(doc_height + 25) 
         if new_height > self.max_height:
             new_height = self.max_height
             self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         else:
             self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         
-        if new_height < 40: new_height = 40
+        if new_height < 45: new_height = 45 # Minimum height covers one line + padding
         self.setFixedHeight(new_height)
 
     def keyPressEvent(self, event):
@@ -168,43 +193,39 @@ class ChatWidget(QWidget):
         self.input_field.setFocus()
 
     def add_message(self, text, is_user=False):
-        bubble = QLabel(text)
-        bubble.setWordWrap(True)
-        bubble.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        bubble = ReadOnlyTextBubble(text)
         
         # Style logic
         bg_color = COLORS['user_msg_bg'] if is_user else COLORS['ai_msg_bg']
         align = Qt.AlignRight if is_user else Qt.AlignLeft
         
+        # We need to set stylesheet slightly differently for QTextEdit vs QLabel
         bubble.setStyleSheet(f"""
-            QLabel {{
+            QTextEdit {{
                 background-color: {bg_color};
                 color: white;
                 border-radius: 10px;
-                padding: 12px;
                 font-size: 14px;
                 line-height: 1.4;
             }}
         """)
         
-        # Adjust size policy to ensure it grows vertically
-        from PySide6.QtWidgets import QSizePolicy
-        bubble.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
-        # Limit maximum width to 80% of scroll area to look like a proper chat bubble
-        # This helps with wrapping
+        # Limit maximum width to 80% of scroll area
         bubble.setMaximumWidth(int(self.scroll_area.width() * 0.8))
+        
+        # Force initial resize
+        bubble.adjust_height()
 
         # Container to handle alignment
         container = QWidget()
         c_layout = QHBoxLayout(container)
-        c_layout.setContentsMargins(0, 5, 0, 5) # Add vertical spacing between bubbles
+        c_layout.setContentsMargins(0, 5, 0, 5) 
         c_layout.setAlignment(align)
         c_layout.addWidget(bubble)
         
         self.scroll_layout.addWidget(container)
         
         # Auto-scroll to bottom
-        # Use simple timer to wait for layout update or process events
         from PySide6.QtCore import QTimer
         QTimer.singleShot(100, lambda: self.scroll_area.verticalScrollBar().setValue(
             self.scroll_area.verticalScrollBar().maximum()
